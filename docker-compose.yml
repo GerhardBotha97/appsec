@@ -1,0 +1,37 @@
+version: "3.8"
+
+services:
+
+  # Browser-accessible desktop (noVNC) with JADX GUI
+  android-desktop-vnc:
+    build:
+      context: ./android
+      dockerfile: Dockerfile.vnc
+    image: android-desktop-vnc
+    container_name: android-desktop-vnc
+    environment:
+      # Set a VNC password (also protects noVNC). Change this.
+      - VNC_PASSWORD=changeme
+      # Desktop resolution (WIDTHxHEIGHT)
+      - VNC_RESOLUTION=1440x900
+    volumes:
+      - ./android/workspace:/work
+    ports:
+      # noVNC (web): http://localhost:6080
+      - "6080:80"
+      # Optional: raw VNC client access
+      - "5901:5900"
+
+  mobsf:
+    image: opensecurity/mobile-security-framework-mobsf:latest
+    container_name: mobsf
+    ports:
+      - "8000:8000"
+    volumes:
+      # Persist MobSF data locally
+      - mobsf-data:/home/mobsf/.MobSF
+      # Optional: share workspace with tools
+      - ./android/workspace:/data
+
+volumes:
+  mobsf-data:

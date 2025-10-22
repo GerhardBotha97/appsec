@@ -1,0 +1,105 @@
+FROM dorowu/ubuntu-desktop-lxde-vnc
+
+# Browser-accessible desktop (noVNC) with Android RE tools
+
+USER root
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    LANG=C.UTF-8 \
+    LC_ALL=C.UTF-8 \
+    PATH=/opt/jadx/bin:/opt/dex2jar:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+# Set a root password (override at build: --build-arg ROOT_PASSWORD=...) 
+ARG ROOT_PASSWORD=changeme
+RUN echo "root:${ROOT_PASSWORD}" | chpasswd
+
+# The base image includes a Google Chrome apt source with a stale key; remove it to avoid GPG errors.
+RUN rm -f /etc/apt/sources.list.d/google-chrome.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends \
+       ca-certificates \
+       wget \
+       curl \
+       unzip \
+       xz-utils \
+       gnupg \
+       apt-transport-https \
+       openjdk-17-jre \
+       libfreetype6 libfontconfig1 fonts-dejavu \
+       libasound2 libnss3 libx11-xcb1 libxss1 libxkbfile1 libsecret-1-0 \
+       libgtk-3-0 libxshmfence1 libgbm1 libdrm2 libnotify4 libatspi2.0-0 \
+       libxcomposite1 libxdamage1 libxrandr2 libxtst6 \
+       geany geany-plugins \
+       lxterminal \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /tmp/setup
+
+# Install apktool
+ARG APKTOOL_VERSION=2.9.3
+RUN set -eux; \
+    wget -O /usr/local/bin/apktool "https://raw.githubusercontent.com/iBotPeaches/Apktool/master/scripts/linux/apktool"; \
+    wget -O /usr/local/bin/apktool.jar "https://github.com/iBotPeaches/Apktool/releases/download/v${APKTOOL_VERSION}/apktool_${APKTOOL_VERSION}.jar"; \
+    chmod +x /usr/local/bin/apktool
+
+# Install dex2jar (dex-tools)
+ARG DEX2JAR_VERSION=2.4
+RUN set -eux; \
+    wget -O dex2jar.zip "https://github.com/pxb1988/dex2jar/releases/download/v${DEX2JAR_VERSION}/dex-tools-v${DEX2JAR_VERSION}.zip"; \
+    unzip -q dex2jar.zip -d /opt; \
+    mv /opt/dex-tools-v${DEX2JAR_VERSION} /opt/dex2jar; \
+    ln -sf /opt/dex2jar/d2j-dex2jar.sh /usr/local/bin/dex2jar; \
+    ln -sf /opt/dex2jar/d2j-jar2dex.sh /usr/local/bin/jar2dex
+
+# Install JADX (CLI + GUI)
+ARG JADX_VERSION=1.5.0
+RUN set -eux; \
+    wget -O /tmp/jadx.zip "https://github.com/skylot/jadx/releases/download/v${JADX_VERSION}/jadx-${JADX_VERSION}.zip"; \
+    mkdir -p /opt/jadx; \
+    unzip -q /tmp/jadx.zip -d /opt/jadx; \
+    set +e; \
+    set -- /opt/jadx/jadx-*; \
+    if [ -d "$1" ]; then mv "$1"/* /opt/jadx/ && rmdir "$1"; fi; \
+    set -e; \
+    rm -f /tmp/jadx.zip
+
+# Workspace
+RUN mkdir -p /work && chown -R root:root /work
+WORKDIR /work
+RUN groupadd -g 1000 android || true && useradd -m -u 1000 -g 1000 -s /bin/bash android || true && chown -R android:android /work
+
+# The base image starts VNC and noVNC; expose common ports
+EXPOSE 5900 80
+ENV LIBGL_ALWAYS_SOFTWARE=1
+
+# Add a Geany launcher that runs as the non-root user
+RUN set -eux; \
+    DESKDIR="/root/Desktop"; mkdir -p "$DESKDIR"; \
+    printf '%s\n' '#!/bin/sh' 'exec runuser -u android -- /usr/bin/geany "$@"' > /usr/local/bin/geany-safe; \
+    chmod +x /usr/local/bin/geany-safe; \
+    printf '%s\n' \
+      '[Desktop Entry]' \
+      'Type=Application' \
+      'Name=Geany (non-root)' \
+      'Exec=/usr/local/bin/geany-safe %F' \
+      'Icon=geany' \
+      'Terminal=false' \
+      'Categories=Development;IDE;TextEditor;' \
+      > "$DESKDIR/Geany.desktop"; \
+    chmod +x "$DESKDIR/Geany.desktop"
+
+
+# Add a desktop terminal launcher that runs as the non-root user
+RUN set -eux; \
+    printf '%s\n' '#!/bin/sh' 'exec runuser -u android -- /usr/bin/lxterminal' > /usr/local/bin/terminal-android; \
+    chmod +x /usr/local/bin/terminal-android; \
+    printf '%s\n' \
+      '[Desktop Entry]' \
+      'Type=Application' \
+      'Name=Terminal (android)' \
+      'Exec=/usr/local/bin/terminal-android' \
+      'Icon=utilities-terminal' \
+      'Terminal=false' \
+      'Categories=System;TerminalEmulator;' \
+      > /root/Desktop/Terminal-android.desktop; \
+    chmod +x /root/Desktop/Terminal-android.desktop
